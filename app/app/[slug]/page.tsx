@@ -24,7 +24,7 @@ import ShareApp from "@/components/share-app";
 import FileFeedbackCard from "@/components/file-feedback";
 import VersionExtras from "@/components/version-extras";
 import { storedText } from "@/lib/edit";
-import { pendingStoreSigning, storeSigner } from "@/lib/store-signing";
+import { storeKeyFor, storeKeys, storeSigningWork } from "@/lib/store-signing";
 import { abiShortLabel } from "@/lib/apk-abi";
 import { appFor, catalogFor } from "@/lib/user-state";
 import {
@@ -284,10 +284,14 @@ export default async function AppDetailPage({
   // the signer. Admins only, like the signer itself.
   const storeSigning =
     viewer?.role === "admin" && app.storeSigned
-      ? {
-          key: await storeSigner(),
-          waiting: (await pendingStoreSigning([app])).length,
-        }
+      ? await (async () => {
+          const work = await storeSigningWork([app]);
+          return {
+            key: storeKeyFor(await storeKeys(), app.packageName),
+            waiting: work.files.length,
+            refused: work.refused,
+          };
+        })()
       : null;
 
   // Whether each build worked, and what people wrote about it — one entry per
@@ -660,12 +664,22 @@ export default async function AppDetailPage({
         {storeSigning && (
           <p className={cn("mt-1 font-mono text-[11px]", MUTED)}>
             {!storeSigning.key
-              ? "Store key · not created yet — scripts/apk-resign.sh makes it on its first run"
+              ? "Store key for this package · not created yet — scripts/apk-resign.sh makes it on its next run"
               : storeSigning.waiting > 0
                 ? `Store key ${storeSigning.key.slice(0, 12)} · ${storeSigning.waiting} build${storeSigning.waiting === 1 ? "" : "s"} waiting to be signed`
-                : `Store key ${storeSigning.key.slice(0, 12)} · every build signed`}
+                : storeSigning.refused.length > 0
+                  ? `Store key ${storeSigning.key.slice(0, 12)}`
+                  : `Store key ${storeSigning.key.slice(0, 12)} · every build signed`}
           </p>
         )}
+        {storeSigning?.refused.map((r) => (
+          <p
+            key={`${r.version}/${r.file}`}
+            className="mt-1 break-all font-mono text-[11px] text-[color:var(--danger)]"
+          >
+            Not signed, held back: {r.version}/{r.file} — {r.reason}
+          </p>
+        ))}
       </section>
 
       {/* The point of an archive: the version you had still exists. */}

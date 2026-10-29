@@ -58,8 +58,12 @@
 - Signer TOFU: first APK pins the cert, a different or `unverifiable` key is
   refused, only an explicit review decision re-pins. Never widen a source to
   get past it.
-- `storeSigned` listings are served re-signed with the store's key by
-  `scripts/apk-resign.sh` (key on the host, never in the app); `signingCert`
+- `storeSigned` listings are served re-signed by `scripts/apk-resign.sh`
+  with one key *per package id* (keys on the host, never in the app). Never
+  one key for several packages: a shared certificate shares signature-level
+  permissions. A file whose manifest names another package, or whose own
+  signer is unreadable, is refused, not signed; switching a listing off puts
+  its original back. `signingCert`
   stays the key builds *arrive* with, so TOFU still compares drops against the
   modder. A file not yet signed is held back (503, left out of signed indexes):
   never serve the modder's copy of such a listing. Originals: `_originals/`.

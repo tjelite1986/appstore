@@ -22,7 +22,7 @@ import { promises as fs } from "node:fs";
 import { NextResponse } from "next/server";
 import { STORE_DIRS } from "@/lib/storage";
 import { contentTypeFor, fileResponse, resolveInStore } from "@/lib/serve";
-import { awaitingStoreSignature, storeSigner } from "@/lib/store-signing";
+import { awaitingStoreSignature, storeKeys } from "@/lib/store-signing";
 import { appFor } from "@/lib/user-state";
 import { currentUserId } from "@/lib/current-user";
 
@@ -109,7 +109,7 @@ export async function GET(
   // Not served with the modder's key while the store's is on its way: a phone
   // that installed this copy could not take the next build over it. The host
   // script signs within minutes — see lib/store-signing.ts.
-  if (await awaitingStoreSignature(app, abs, await storeSigner())) {
+  if (await awaitingStoreSignature(app, abs, await storeKeys())) {
     return new NextResponse(
       "This build is being signed with the store key — try again in a few minutes",
       { status: 503, headers: { "Retry-After": "300" } }
