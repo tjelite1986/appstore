@@ -28,9 +28,13 @@
  *               fingerprint where this module reads it (scripts/apk-resign.sh)
  *
  * Refused, not signed: a file whose manifest names another package than the
- * listing (it would be handed that other app's key), and a file whose own
- * signer cannot be read (stripping the signature must not be a way past the
- * importer's signer check into a store signature). Both stay held back.
+ * listing (it would be handed that other app's key) or names it ambiguously,
+ * and a file whose own signer cannot be read (stripping the signature must not
+ * be a way past the importer's signer check into a store signature). Both stay
+ * held back. The checks run on the file that will be signed — the original,
+ * where that is what gets signed — and its SHA-256 goes to the script, which
+ * signs a private copy only if the hash still matches: the bytes checked are
+ * the bytes signed.
  *
  * What it does *not* change: `signingCert` in the meta file stays the key the
  * builds arrived with. That is the importer's trust-on-first-use check — the
@@ -43,7 +47,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { apkFacts } from "@/lib/apk-facts";
-import { readApkInfo } from "@/lib/apk-manifest";
+import { readApkPackageStrict } from "@/lib/apk-manifest";
 import { resolveInStore } from "@/lib/serve";
 import { STORE_DIRS, STORE_ROOT } from "@/lib/storage";
 import type { StoreApp } from "@/lib/store";
@@ -133,6 +137,8 @@ export type PendingFile = FileRef & {
   /** Library-relative paths: the served copy, what to sign, the original. */
   path: string;
   source: string;
+  /** SHA-256 of `source` as checked here; the script refuses any other bytes. */
+  sourceSha256: string;
   original: string;
   /**
    * Whether `original` still has to be made from the served file. False when
@@ -197,49 +203,46 @@ export async function storeSigningWork(apps: StoreApp[]): Promise<StoreSigningWo
           out.refused.push({ ...ref, reason: "the listing has no package id" });
           continue;
         }
-        const manifest = (await readApkInfo(abs)).packageName;
-        if (manifest !== app.packageName) {
-          out.refused.push({
-            ...ref,
-            reason: `the file is ${manifest ?? "an unreadable package"}, the listing ${app.packageName}`,
-          });
-          continue;
-        }
 
+        // What gets signed. Signed by the store already, with the old shared
+        // key or another package's: the original, never the copy, so what
+        // `_originals/` holds stays what arrived.
+        let sourceRel = rel;
+        let sourceFacts = facts;
         if (isStoreKey(keys, facts?.signer)) {
-          // Signed by the store already, with the old shared key or another
-          // package's: sign the original again, never the copy, so what
-          // `_originals/` holds stays what arrived.
-          const original = await apkFacts(originalAbs);
-          if (!original?.signer || isStoreKey(keys, original.signer)) {
+          sourceRel = originalRel;
+          sourceFacts = await apkFacts(originalAbs);
+          if (!sourceFacts?.signer || isStoreKey(keys, sourceFacts.signer)) {
             out.refused.push({
               ...ref,
               reason: "signed with an old store key and no readable original to sign from",
             });
             continue;
           }
-          out.files.push({
+        } else if (!facts?.signer) {
+          out.refused.push({ ...ref, reason: "the file's own signer cannot be read" });
+          continue;
+        }
+
+        const manifest = readApkPackageStrict(path.join(STORE_ROOT, sourceRel));
+        if (manifest !== app.packageName) {
+          out.refused.push({
             ...ref,
-            packageName: app.packageName,
-            path: rel,
-            source: originalRel,
-            original: originalRel,
-            linkOriginal: false,
+            reason: manifest
+              ? `the file is ${manifest}, the listing ${app.packageName}`
+              : "the file's package id cannot be read unambiguously",
           });
           continue;
         }
 
-        if (!facts?.signer) {
-          out.refused.push({ ...ref, reason: "the file's own signer cannot be read" });
-          continue;
-        }
         out.files.push({
           ...ref,
           packageName: app.packageName,
           path: rel,
-          source: rel,
+          source: sourceRel,
+          sourceSha256: sourceFacts!.sha256,
           original: originalRel,
-          linkOriginal: true,
+          linkOriginal: sourceRel === rel,
         });
       }
     }

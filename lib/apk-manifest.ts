@@ -238,6 +238,71 @@ export function parseBinaryManifest(buf: Buffer): ApkManifestInfo {
   return out;
 }
 
+/**
+ * The package id of a plain .apk, read strictly: null unless the archive has
+ * exactly one AndroidManifest.xml and its root element exactly one `package`
+ * attribute, without a namespace, as a plain string. For a decision that
+ * hands out a signing key (lib/store-signing.ts), where a manifest that two
+ * parsers could read differently must count as unreadable rather than as
+ * whichever value this one happens to pick. `parseBinaryManifest` stays
+ * lenient on purpose: it describes files, it does not authorise them.
+ */
+export function readApkPackageStrict(filePath: string): string | null {
+  let fd: number | null = null;
+  try {
+    const fileSize = fs.statSync(filePath).size;
+    fd = fs.openSync(filePath, "r");
+    const manifests = listEntries(fd, fileSize).filter(
+      (e) => e.name === "AndroidManifest.xml"
+    );
+    if (manifests.length !== 1) return null;
+    const buf = readEntryBuffer(fd, manifests[0], 16 * 1024 * 1024);
+    if (!buf || buf.length < 8 || buf.readUInt16LE(0) !== CHUNK_XML) return null;
+    let strings: string[] = [];
+    let pos = 8;
+    while (pos + 8 <= buf.length) {
+      const type = buf.readUInt16LE(pos);
+      const headerSize = buf.readUInt16LE(pos + 2);
+      const chunkSize = buf.readUInt32LE(pos + 4);
+      if (chunkSize < 8 || pos + chunkSize > buf.length) return null;
+      if (type === CHUNK_STRING_POOL) {
+        // A second pool would leave "which strings" to the reader.
+        if (strings.length) return null;
+        strings = parseStringPool(buf, pos);
+      } else if (type === CHUNK_START_ELEMENT) {
+        // The first element is the root; it must be <manifest>.
+        const body = pos + headerSize;
+        if (strings[buf.readUInt32LE(body + 4)] !== "manifest") return null;
+        const attrStart = buf.readUInt16LE(body + 8);
+        const attrSize = buf.readUInt16LE(body + 10);
+        const attrCount = buf.readUInt16LE(body + 12);
+        let found: string | null = null;
+        let seen = 0;
+        for (let i = 0; i < attrCount; i++) {
+          const a = body + attrStart + i * attrSize;
+          if (a + 20 > buf.length) return null;
+          if (strings[buf.readUInt32LE(a + 4)] !== "package") continue;
+          seen++;
+          const ns = buf.readUInt32LE(a);
+          const rawIdx = buf.readUInt32LE(a + 8);
+          const dataType = buf.readUInt8(a + 15);
+          const data = buf.readUInt32LE(a + 16);
+          if (ns !== 0xffffffff || rawIdx === 0xffffffff || dataType !== 3) return null;
+          if (data !== rawIdx) return null;
+          found = strings[rawIdx] ?? null;
+        }
+        return seen === 1 ? found : null;
+      }
+      pos += chunkSize;
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== null) fs.closeSync(fd);
+  }
+}
+
 // Prefer the explicit base.apk; otherwise the largest non-split .apk inside a
 // bundle (config.* / split_* entries are density/language/ABI splits).
 function pickBaseApkEntry(entries: ZipEntry[]): ZipEntry | null {

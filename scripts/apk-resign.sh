@@ -173,7 +173,7 @@ valid_pkg() { [[ "$1" =~ ^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$ ]]; }
 signed=0
 restored=0
 failed=0
-while IFS=$'\t' read -r rel source_rel orig_rel pkg link; do
+while IFS=$'\t' read -r rel source_rel want_sha orig_rel pkg link; do
   if ! inside "$rel" || ! inside "$source_rel" || ! inside "$orig_rel"; then
     say "refusing a path outside the library: $rel"; failed=$((failed + 1)); continue
   fi
@@ -189,7 +189,18 @@ while IFS=$'\t' read -r rel source_rel orig_rel pkg link; do
 
   dir=$(dirname "$src")
   tmp="$dir/.$(basename "$src").resign-$$"
-  rm -f "$tmp" "$tmp.idsig"
+  copy="$dir/.$(basename "$src").source-$$"
+  rm -f "$tmp" "$tmp.idsig" "$copy"
+
+  # The app checked one file's package and signer and sent its hash. Sign a
+  # private copy, and only if it is still those bytes — a file replaced since
+  # (an import under the same name) is left for the next run to judge.
+  cp -p --reflink=auto "$from" "$copy"
+  have_sha=$("$SHA256SUM" "$copy" | cut -d' ' -f1)
+  if [ "$have_sha" != "$want_sha" ]; then
+    say "$rel: $source_rel changed since the app checked it — left for the next run"
+    rm -f "$copy"; continue
+  fi
 
   # No --key-pass: given the same file as --ks-pass, apksigner reads the key
   # password from its *second* line, and this file has one. A PKCS12 entry is
@@ -198,10 +209,10 @@ while IFS=$'\t' read -r rel source_rel orig_rel pkg link; do
         --ks "$KEYSTORE" --ks-type PKCS12 --ks-key-alias "$(alias_for "$pkg")" \
         --ks-pass "file:$PASSFILE" \
         --v4-signing-enabled false \
-        --out "$tmp" "$from" >/dev/null 2>"$tmp.err"; then
+        --out "$tmp" "$copy" >/dev/null 2>"$tmp.err"; then
     # The first line says what went wrong; the rest is a Java stack trace.
     say "$rel: apksigner refused it — $(grep -v '^[[:space:]]*at ' "$tmp.err" | head -c 300 | tr '\n' ' ')"
-    rm -f "$tmp" "$tmp.err"; failed=$((failed + 1)); continue
+    rm -f "$tmp" "$tmp.err" "$copy"; failed=$((failed + 1)); continue
   fi
   rm -f "$tmp.err"
 
@@ -210,13 +221,14 @@ while IFS=$'\t' read -r rel source_rel orig_rel pkg link; do
           | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1)
   if [ "$got" != "$fp" ]; then
     say "$rel: signed copy does not verify with the key of $pkg (${got:-no signer})"
-    rm -f "$tmp"; failed=$((failed + 1)); continue
+    rm -f "$tmp" "$copy"; failed=$((failed + 1)); continue
   fi
 
   if [ "$link" = "true" ]; then
     # Never over an earlier original: a second build under the same name gets
     # a numbered link beside the first. A served file that *is* the original
-    # (put back earlier, a link to the same inode) needs no second link.
+    # (put back earlier, a link to the same inode) needs no second link. The
+    # link is to the checked copy — the bytes that were signed.
     orig="$ROOT/$orig_rel"
     mkdir -p "$(dirname "$orig")"
     if ! [ "$src" -ef "$orig" ]; then
@@ -225,16 +237,17 @@ while IFS=$'\t' read -r rel source_rel orig_rel pkg link; do
         orig="$ROOT/${orig_rel%.*}-$n.${orig_rel##*.}"
         n=$((n + 1))
       done
-      ln "$src" "$orig"
+      ln "$copy" "$orig"
     fi
   fi
 
   mtime=$(stat -c %Y "$src")
   touch -d "@$((mtime + 1))" "$tmp"
   mv -f "$tmp" "$src"
+  rm -f "$copy"
   signed=$((signed + 1))
   say "$rel: signed with the key of $pkg (original in ${orig_rel})"
-done < <("$JQ" -r '.files[] | [.path, .source, .original, .packageName, (.linkOriginal | tostring)] | @tsv' <<<"$LIST")
+done < <("$JQ" -r '.files[] | [.path, .source, .sourceSha256, .original, .packageName, (.linkOriginal | tostring)] | @tsv' <<<"$LIST")
 
 while IFS=$'\t' read -r rel orig_rel; do
   if ! inside "$rel" || ! inside "$orig_rel"; then
