@@ -258,6 +258,10 @@ export function readApkPackageStrict(filePath: string): string | null {
     if (manifests.length !== 1) return null;
     const buf = readEntryBuffer(fd, manifests[0], 16 * 1024 * 1024);
     if (!buf || buf.length < 8 || buf.readUInt16LE(0) !== CHUNK_XML) return null;
+    // The outer chunk the way Android's ResXMLTree checks it: an 8-byte header
+    // and a size that is the whole buffer, so no reader can start or stop
+    // somewhere else.
+    if (buf.readUInt16LE(2) !== 8 || buf.readUInt32LE(4) !== buf.length) return null;
     let strings: string[] = [];
     let pos = 8;
     while (pos + 8 <= buf.length) {
@@ -265,12 +269,15 @@ export function readApkPackageStrict(filePath: string): string | null {
       const headerSize = buf.readUInt16LE(pos + 2);
       const chunkSize = buf.readUInt32LE(pos + 4);
       if (chunkSize < 8 || pos + chunkSize > buf.length) return null;
+      if (headerSize < 8 || headerSize > chunkSize) return null;
       if (type === CHUNK_STRING_POOL) {
         // A second pool would leave "which strings" to the reader.
         if (strings.length) return null;
         strings = parseStringPool(buf, pos);
       } else if (type === CHUNK_START_ELEMENT) {
-        // The first element is the root; it must be <manifest>.
+        // The first element is the root; it must be <manifest>. Its node
+        // header is 16 bytes and the attribute extension 20 more.
+        if (headerSize < 16 || headerSize + 20 > chunkSize) return null;
         const body = pos + headerSize;
         if (strings[buf.readUInt32LE(body + 4)] !== "manifest") return null;
         const attrStart = buf.readUInt16LE(body + 8);

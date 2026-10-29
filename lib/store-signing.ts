@@ -48,6 +48,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { apkFacts } from "@/lib/apk-facts";
 import { readApkPackageStrict } from "@/lib/apk-manifest";
+import { computeSha256, extractSignerSha256 } from "@/lib/apk-verify";
 import { resolveInStore } from "@/lib/serve";
 import { STORE_DIRS, STORE_ROOT } from "@/lib/storage";
 import type { StoreApp } from "@/lib/store";
@@ -224,7 +225,20 @@ export async function storeSigningWork(apps: StoreApp[]): Promise<StoreSigningWo
           continue;
         }
 
-        const manifest = readApkPackageStrict(path.join(STORE_ROOT, sourceRel));
+        // One snapshot for the decision: hashed from disk (not the facts
+        // cache, which trusts size and mtime) before and after the manifest
+        // is read. Unequal means the file moved under the check; the next
+        // run judges it again.
+        const sourceAbs = path.join(STORE_ROOT, sourceRel);
+        const before = await computeSha256(sourceAbs).catch(() => null);
+        const manifest = readApkPackageStrict(sourceAbs);
+        const sourceSigner = extractSignerSha256(sourceAbs);
+        const after = await computeSha256(sourceAbs).catch(() => null);
+        if (!before || before !== after) continue;
+        if (!sourceSigner || isStoreKey(keys, sourceSigner)) {
+          out.refused.push({ ...ref, reason: "the file to sign has no readable signer of its own" });
+          continue;
+        }
         if (manifest !== app.packageName) {
           out.refused.push({
             ...ref,
@@ -240,7 +254,7 @@ export async function storeSigningWork(apps: StoreApp[]): Promise<StoreSigningWo
           packageName: app.packageName,
           path: rel,
           source: sourceRel,
-          sourceSha256: sourceFacts!.sha256,
+          sourceSha256: before,
           original: originalRel,
           linkOriginal: sourceRel === rel,
         });
