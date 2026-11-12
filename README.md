@@ -376,9 +376,9 @@ after that the cursor drives it, oldest-first, so a run cut short by the file
 cap resumes where it stopped. Failed transfers sit behind the cursor and are
 retried by message id for three runs.
 
-**elite-v2 syncs the same channel on its own 15-minute job.** The two carry
-independent cursors, so both download the same posts into their own libraries.
-That is a decision to make, not a bug here.
+This is the only sync reading the channel. elite-v2 ran the same sync on its
+own 15-minute job until its store section was removed; nothing else holds a
+cursor for it now.
 
 ### Who may run it
 
@@ -559,7 +559,7 @@ What a person *did* is not like that. Saving an app and marking one installed
 are per-account facts with no natural file to live in, they are written far
 more often than the catalog changes, and two tabs can write them at the same
 moment. So there is one small SQLite database, `_state/store.db`, holding the
-tables keyed on the elite-v2 account id (`lib/db.ts`):
+tables keyed on the store's own account id (`lib/db.ts`):
 
 | Table | Row |
 |---|---|
@@ -585,10 +585,12 @@ the detail page rather than something discovered, and the UI says so. The
 routes still check it: a version that is not in the library is refused, or an
 app could sit on Updates forever claiming an update it already has.
 
-`user_id` is elite-v2's id with no foreign key to point it at — identity is
-resolved over HTTP, so this database cannot enforce it. An account deleted over
-there leaves rows nothing will ask for again; Settings offers to drop the ones
-belonging to the account that is looking.
+`user_id` is the id from the store's own `users` table (the import kept the
+ids accounts had when the store borrowed elite-v2's login, so older rows still
+line up). Only `sessions` carries a foreign key; the per-user tables do not, so
+`scripts/users.cjs remove` deletes their rows itself, and `add` clears any rows
+left under the new id by an account removed some other way. Settings still offers to
+drop the rows belonging to the account that is looking.
 
 The per-user controls are absent for a signed-out visitor rather than present
 and inert. Browsing never needed a login and still does not; a bookmark that
