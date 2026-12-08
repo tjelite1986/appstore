@@ -172,8 +172,8 @@ export default async function ManageOverview() {
         <NeedsAttention d={d} />
       </div>
 
-      {/* Phone and portrait tablet: one row per view. */}
-      <section className="flex flex-col gap-3 lg:hidden">
+      {/* Phone: one row per view (a tablet has the tab strip). */}
+      <section className="flex flex-col gap-3 md:hidden">
         <h2 className="px-1 text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--muted-2)]">
           Manage library
         </h2>

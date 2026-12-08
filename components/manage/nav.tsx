@@ -194,7 +194,7 @@ export function ManageTabs({ badges }: { badges: NavBadges }) {
  */
 export function ManageLibraryRows({ badges }: { badges: NavBadges }) {
   return (
-    <ul className="grid gap-2 md:grid-cols-2">
+    <ul className="grid gap-2">
       {MANAGE_VIEWS.slice(1).map(({ key, href, label, Icon }) => (
         <li key={key}>
           <Link
