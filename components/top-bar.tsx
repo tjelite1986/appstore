@@ -19,7 +19,14 @@ export default function TopBar({ email }: { email?: string }) {
 
   return (
     <header className="sticky top-0 z-30 bg-[var(--bar)] pt-[env(safe-area-inset-top)] backdrop-blur-xl">
-      <div className="mx-auto flex max-w-5xl items-center gap-2 px-[var(--pad)] py-2.5">
+      {/* The management views use the whole width of a desktop; the header
+          follows them there so the wordmark lines up with the sidebar. */}
+      <div
+        className={cn(
+          "mx-auto flex items-center gap-2 px-[var(--pad)] py-2.5",
+          pathname.startsWith("/manage") ? "max-w-[110rem] lg:px-6" : "max-w-5xl"
+        )}
+      >
         <Link
           href="/"
           aria-label="App Store home"

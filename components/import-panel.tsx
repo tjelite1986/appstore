@@ -74,6 +74,7 @@ function ActionButton({
   type = "button",
   disabled,
   onClick,
+  className,
 }: {
   children: React.ReactNode;
   variant?: ButtonVariant;
@@ -81,6 +82,7 @@ function ActionButton({
   type?: "button" | "submit";
   disabled?: boolean;
   onClick?: () => void;
+  className?: string;
 }) {
   return (
     <button
@@ -90,7 +92,7 @@ function ActionButton({
       className={buttonClass(
         variant,
         size,
-        "disabled:cursor-not-allowed disabled:opacity-50"
+        cn("disabled:cursor-not-allowed disabled:opacity-50", className)
       )}
     >
       {children}
@@ -410,16 +412,18 @@ export default function ImportPanel({ storePath, waiting, apps }: Props) {
   return (
     <div className="flex flex-col gap-3">
       {telegram && (
-        <TelegramCard
-          status={telegram}
-          busy={busy === "telegram"}
-          busyUrl={busy}
-          apps={apps}
-          onSync={syncTelegram}
-          onLookup={lookupLink}
-          onFill={fillFromLink}
-          onDismiss={dismissLink}
-        />
+        <div id="telegram" className="scroll-mt-20">
+          <TelegramCard
+            status={telegram}
+            busy={busy === "telegram"}
+            busyUrl={busy}
+            apps={apps}
+            onSync={syncTelegram}
+            onLookup={lookupLink}
+            onFill={fillFromLink}
+            onDismiss={dismissLink}
+          />
+        </div>
       )}
 
       <div className={BLOCK_CLS}>
@@ -475,7 +479,7 @@ export default function ImportPanel({ storePath, waiting, apps }: Props) {
       {error && <p className="text-xs text-[color:var(--danger)]">{error}</p>}
       {notice && <p className={cn("text-xs", MUTED_CLS)}>{notice}</p>}
 
-      <div className={BLOCK_CLS}>
+      <div id="review" className={cn(BLOCK_CLS, "scroll-mt-20")}>
         <div className={BLOCK_HEAD_CLS}>
           <Inbox size={15} className="shrink-0 text-[color:var(--muted-2)]" />
           <p className="min-w-0 flex-1 truncate text-sm font-medium">Review queue</p>
@@ -954,6 +958,7 @@ function ReviewCard({
   ) => void;
   onLookup: (packageId: string) => Promise<Candidate>;
 }) {
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   // The scan matched against the whole catalog; this card draws the gated
   // list (Manage hides the 18+ shelf until the gate is opened). A suggestion
   // the person cannot see is not offered, and the preselection is made from
@@ -1071,14 +1076,41 @@ function ReviewCard({
             Attach anyway
           </ActionButton>
         )}
-        <ActionButton
-          size="sm"
-          variant="secondary"
-          disabled={busy}
-          onClick={() => onDecide(item.id, "discard")}
-        >
-          Discard
-        </ActionButton>
+        {confirmDiscard ? (
+          <>
+            {/* Discard takes the file out of the queue (it moves to the
+                discarded folder), so it asks once before it goes. */}
+            <ActionButton
+              size="sm"
+              variant="secondary"
+              disabled={busy}
+              onClick={() => {
+                setConfirmDiscard(false);
+                onDecide(item.id, "discard");
+              }}
+              className="text-[color:var(--danger)]"
+            >
+              Discard this file
+            </ActionButton>
+            <ActionButton
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => setConfirmDiscard(false)}
+            >
+              Keep
+            </ActionButton>
+          </>
+        ) : (
+          <ActionButton
+            size="sm"
+            variant="secondary"
+            disabled={busy}
+            onClick={() => setConfirmDiscard(true)}
+          >
+            Discard
+          </ActionButton>
+        )}
       </div>
 
       {lookupError && (
