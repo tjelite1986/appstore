@@ -28,6 +28,7 @@ export default function FilterList({
   empty = "Nothing matches.",
   label,
   initialTag,
+  limit = 25,
 }: {
   items: FilterItem[];
   filters?: { value: string; label: string }[];
@@ -37,9 +38,15 @@ export default function FilterList({
   label: string;
   /** A chip to start on, e.g. from a link on the overview. */
   initialTag?: string;
+  /**
+   * Rows drawn before "Show all". A list of every app is a few hundred icons
+   * on a phone over a home line; a search or a chip narrows it instead.
+   */
+  limit?: number;
 }) {
   const [query, setQuery] = useState("");
   const [tag, setTag] = useState<string | null>(initialTag ?? null);
+  const [all, setAll] = useState(false);
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -49,6 +56,7 @@ export default function FilterList({
         (!q || i.text.toLowerCase().includes(q)),
     );
   }, [items, query, tag]);
+  const visible = all || query.trim() ? shown : shown.slice(0, limit);
 
   return (
     <div className="flex flex-col">
@@ -106,17 +114,28 @@ export default function FilterList({
           </div>
         ) : null}
         <p className="text-xs text-[color:var(--muted)]" aria-live="polite">
-          {shown.length === items.length
+          {visible.length === items.length
             ? `${items.length} shown`
-            : `${shown.length} of ${items.length} shown`}
+            : `${visible.length} of ${items.length} shown`}
         </p>
       </div>
       {shown.length > 0 ? (
-        <ul className="divide-y divide-[color:var(--border)]">
-          {shown.map((i) => (
-            <li key={i.key}>{i.node}</li>
-          ))}
-        </ul>
+        <>
+          <ul className="divide-y divide-[color:var(--border)]">
+            {visible.map((i) => (
+              <li key={i.key}>{i.node}</li>
+            ))}
+          </ul>
+          {visible.length < shown.length ? (
+            <button
+              type="button"
+              onClick={() => setAll(true)}
+              className="flex min-h-11 w-full items-center justify-center border-t border-[color:var(--border)] text-sm font-medium text-[color:var(--accent-text)] hover:bg-[var(--card-2)]"
+            >
+              Show all {shown.length}
+            </button>
+          ) : null}
+        </>
       ) : (
         <p className="px-4 py-6 text-sm text-[color:var(--muted-2)]">{empty}</p>
       )}
