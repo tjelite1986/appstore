@@ -6,15 +6,14 @@ import {
   History,
   Package,
 } from "lucide-react";
-import Link from "next/link";
-import { MUTED, Panel, Pill, Thumb } from "@/components/primitives";
+import { MUTED, Panel, Pill } from "@/components/primitives";
 import { MANAGE_CARD, ManageHeader, UsageBar } from "@/components/manage/ui";
 import {
   DuplicateGroup,
   DuplicateGroups,
   MisnamedRows,
 } from "@/components/manage/rows";
-import FilterList from "@/components/manage/filter-list";
+import LargestApps from "@/components/manage/largest-apps";
 import PruneVersions from "@/components/prune-versions";
 import { formatBytes } from "@/lib/store";
 import { formatDisk, loadManage, plural } from "@/lib/manage-data";
@@ -126,39 +125,16 @@ export default async function ManageStorage() {
                 No files in the library yet.
               </p>
             ) : (
-              <FilterList
-                label="Search apps by name"
-                placeholder="Search by app name"
-                items={bySize.map(({ app, bytes }) => ({
-                  key: app.slug,
-                  text: `${app.name} ${app.slug}`,
-                  node: (
-                    <Link
-                      prefetch={false}
-                      href={`/app/${app.slug}`}
-                      className="flex min-h-14 items-center gap-3 px-4 py-2 transition-colors hover:bg-[var(--card-2)]"
-                    >
-                      <Thumb
-                        seed={app.seed}
-                        src={app.icon}
-                        background={app.iconBackground}
-                        fit={app.iconFit}
-                        alt=""
-                        className="h-10 w-10 shrink-0 rounded-[var(--radius-sm)]"
-                      />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-medium">
-                          {app.name}
-                        </span>
-                        <span className={cn("block truncate text-xs", MUTED)}>
-                          {plural(app.versions.length, "version")}
-                        </span>
-                      </span>
-                      <span className="shrink-0 text-sm font-semibold tabular-nums">
-                        {formatBytes(bytes)}
-                      </span>
-                    </Link>
-                  ),
+              <LargestApps
+                rows={bySize.map(({ app, bytes }) => ({
+                  slug: app.slug,
+                  name: app.name,
+                  seed: app.seed,
+                  icon: app.icon,
+                  iconBackground: app.iconBackground,
+                  iconFit: app.iconFit,
+                  versions: plural(app.versions.length, "version"),
+                  size: formatBytes(bytes),
                 }))}
               />
             )}
@@ -175,7 +151,7 @@ export default async function ManageStorage() {
                 d.toMerge.length > 0 ? (
                   <Pill tone="warn">{d.toMerge.length}</Pill>
                 ) : (
-                  <Pill>{plural(d.apart.length, "kept apart")}</Pill>
+                  <Pill>{d.apart.length} kept apart</Pill>
                 )
               }
               description="Android keys on the package id, so a phone holds one of each pair. Where it is the same app twice, open either listing and fold them together — the merge panel is on the app page, under the edit form. Listings signed by different keys are two builds of one app on purpose; they are kept apart and only counted below."
